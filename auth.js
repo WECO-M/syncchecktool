@@ -4,6 +4,13 @@ const toSum = (r) => ({ st: r[0], d: r[1], store: r[2], cc: r[3], br: r[4], ch: 
 const toIss = (r) => ({ st: r[0], d: r[1], store: r[2], cc: r[3], br: r[4], ch: r[5], epc: r[6], txn: r[7], item: r[8], swtxn: r[9], swstore: r[10], cnt: r[11],
  /* current SWIMS stock status / location of the EPC (feed of 23 Nov 2026 onwards; older rows have 12 elements) */
  inv: r.length > 12, invst: r[12] || "", invloc: r[13] || "", invto: r[14] || "", invon: r[15] || "" });
+/* SWIMS movement history of the issue EPCs (feed of 30 Nov 2026 onwards): {epc: ["yymmdd HHMM|code|loc;...", all events]}, one map per country + day */
+const histCache = new Map();
+function loadHistFor(cc, d) {
+ const key = cc + "_" + d;
+ if (!histCache.has(key)) histCache.set(key, DB.loadHist(cc, d).catch((e) => { histCache.delete(key); throw e; }));
+ return histCache.get(key);
+}
 
 /* ---- activity log: every change is written in the same batch as an append-only auditLog entry (owner can read it) ---- */
 const AUDIT_HIDE = /pass|pw|token|secret/i;
@@ -30,6 +37,7 @@ function makeFirestoreDB() {
   async loadMeta() { return await payload("meta"); },
   async loadSummary(cc) { const p = await payload("sum_" + cc); return (p || []).map(toSum); },
   async loadIssues(cc, days) { const out = []; await Promise.all(days.map(async (d) => { const p = await payload("iss_" + cc + "_" + d); if (p) p.forEach((r) => out.push(toIss(r))); })); return out; },
+  async loadHist(cc, d) { const n = +(((state.meta || {}).hist || {})[cc + "_" + d] || 0); const o = {}; const parts = await Promise.all(Array.from({ length: n }, (_, i) => payload("iss_" + cc + "_" + d + "_h" + (i + 1)))); parts.forEach((p) => Object.assign(o, p || {})); return o; },
   async loadLookup(cc, days) { const out = []; await Promise.all(days.map(async (d) => { const p = await payload("lk_" + cc + "_" + d); if (p) p.forEach((r) => out.push({ epc: r[0], store: r[1], st: r[2], txn: r[3], swtxn: r[4], cnt: r[5], sku: r[6] || "", d, cc })); })); return out; },
   async loadStores() { const snap = await col("stores").get(); const o = {}; snap.forEach((d) => { o[d.id] = d.data(); }); return o; },
   async saveStore(s) {
@@ -69,6 +77,7 @@ function makeDemoDB() {
   async loadMeta() { return L() ? L().meta : null; },
   async loadSummary(cc) { return (L() ? L().sum : []).map(toSum).filter((r) => r.cc === cc); },
   async loadIssues(cc, days) { const set = new Set(days); return (L() ? L().iss : []).map(toIss).filter((r) => r.cc === cc && set.has(r.d)); },
+  async loadHist(cc, d) { const o = {}; for (const r of (L() ? L().iss : [])) if (r[3] === cc && r[1] === d && r[16] && !o[r[6]]) o[r[6]] = [r[16], r[17] || 0]; return o; },
   async loadLookup(cc, days) { const set = new Set(days); const Lk = L() && L().lk; if (Lk) return Lk.filter((r) => r[0] === cc && set.has(r[1])).map((r) => ({ epc: r[2], store: r[3], st: r[4], txn: r[5], swtxn: r[6], cnt: r[7], d: r[1], cc })); return (L() ? L().iss : []).map(toIss).filter((r) => r.cc === cc && set.has(r.d)).map((r) => ({ epc: r.epc, store: r.store, st: r.st, txn: r.txn, swtxn: r.swtxn, cnt: r.cnt, sku: r.item || "", d: r.d, cc })); },
   async loadStores() { return get("stores", {}); },
   async saveStore(s) { const all = get("stores", {}); const before = all[s.code]; all[s.code] = cleanObj({ name: s.name, country: s.country, brand: s.brand, channel: s.channel, active: s.active, closedOn: s.closedOn || null, note: s.note || "" }); put("stores", all); log("store.save", "stores", s.code, "Store " + s.code + (before ? " edited" : " added"), before, all[s.code]); },

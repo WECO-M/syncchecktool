@@ -166,6 +166,14 @@ const INV_NONE = "Not in SWIMS";
 const invStatus = (r) => (!invOn() || !r.inv ? "" : r.invst || INV_NONE);
 const invLoc = (r) => (!invOn() || !r.inv || !r.invst ? "" : (r.invloc || "") + (r.invto ? (r.invloc ? " → " : "→ ") + r.invto : ""));
 const invAsOf = () => { const t = Date.parse(String((state.meta && state.meta.invLoaded) || "").replace(" ", "T").replace(/\+00$/, "Z")); return isNaN(t) ? "" : fday(iso(new Date(t + 8 * 3600e3))); };   // table load time is UTC; show the local (UTC+8) day
+/* SWIMS movement history (inventory_history_report), feed of 30 Nov 2026 onwards. Event codes are set in feed\iss.sql.tpl. */
+const histOn = () => !!(state.meta && state.meta.histLoaded);
+const histAsOf = () => { const t = Date.parse(String((state.meta && state.meta.histLoaded) || "").replace(" ", "T").replace(/\+00$/, "Z")); return isNaN(t) ? "" : fday(iso(new Date(t + 8 * 3600e3))); };
+const HIST_EV = { TP: "Tag printed", GI: "Goods received at warehouse", MV: "Moved within warehouse", TWP: "Transfer picked at warehouse for", TOR: "Transfer received at", CC: "Cycle count at", STK: "Stock take at",
+ SALE: "POS sale at", RET: "POS return at", AIN: "Adjustment: checked in at", AOUT: "Adjustment: checked out", AWR: "Adjustment: received at warehouse", AOR: "Adjustment: received at store", ROP: "Return picked at store", RWR: "Return received at warehouse",
+ EP: "ECOM picked", ES: "ECOM sale checkout", EU: "ECOM unpacked" };
+/* "261102 1549|CC|AVE;..." -> [{d: "2026-11-02", tm: "15:49", code, label, loc}], newest first (as sent) */
+const parseHist = (s) => String(s || "").split(";").filter(Boolean).map((e) => { const [ts, code, loc] = e.split("|"); return { d: "20" + ts.slice(0, 2) + "-" + ts.slice(2, 4) + "-" + ts.slice(4, 6), tm: ts.slice(7, 9) + ":" + ts.slice(9, 11), code, label: HIST_EV[code] || code, loc: loc || "" }; });
 function issueRows() {
  const p = makePred(); const q = state.q.trim().toUpperCase();
  return state.iss.filter((r) => p(r) && (state.cat ? r.st === state.cat : r.st !== "PENDING") && (!q || r.epc.toUpperCase().includes(q) || r.txn.toUpperCase().includes(q) || (r.item || "").toUpperCase().includes(q) || (r.swtxn || "").toUpperCase().includes(q)));

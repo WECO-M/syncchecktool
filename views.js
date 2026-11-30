@@ -280,13 +280,29 @@ function openIssue(r) {
  const s = STATUS[r.st]; const si = storeInfo(r.store);
  const ask = r.st === "BAD_EPC" ? "Why was this keyed in instead of the RFID tag? Please scan the tag at the point of sale and check the stock for this item." : r.st === "SWIMS_ONLY" ? "Why does SWIMS show this EPC under this transaction when the POS data does not?" : r.st === "NOT_DEDUCTED" ? "Why did SWIMS not record a sale for this EPC after the POS sold it?" : r.st === "TXN_MISMATCH" ? "Why was this EPC deducted under a different transaction number?" : r.st === "DUPLICATE" ? "Why does SWIMS have more than one sale record for this EPC and transaction?" : r.st === "RETURN_MISSING" ? "Why is there no return record in SWIMS for this returned or exchanged EPC?" : "";
  const kv = (k, v, mono) => h("div", { class: "row", style: "padding:9px 0;border-bottom:1px solid var(--line)" }, h("span", { class: "muted", style: "width:140px", text: k }), h("span", { class: mono ? "mono" : "", text: v || "–" }));
+ const histHead = histOn() && r.epc ? h("div", { class: "eyebrow muted", style: "margin-top:18px", text: "SWIMS history of this EPC" + (histAsOf() ? ", as at " + histAsOf() : "") }) : null;
+ const histBox = histHead ? h("div", null, histHead, h("div", { class: "skel", style: "margin:12px 0;width:60%" }), h("div", { class: "skel", style: "margin:12px 0;width:45%" })) : null;
  openDrawer([h("div", { class: "eyebrow muted", text: "EPC detail" }), h("h3", { text: s.label }), h("div", { class: "dsub", text: s.desc }),
   kv("Date (POS)", fdayL(r.d)), kv("Store", r.store + (si.name !== r.store ? " · " + si.name : "")), kv("Brand", brandInfo(si.brand).label), kv("Channel", r.ch), kv("EPC", r.epc, true), kv("POS transaction", r.txn, true), kv("SKU", r.item, true),
   kv("SWIMS sale record", r.st === "BAD_EPC" ? "Nothing: this is not a valid EPC" : r.st === "NOT_DEDUCTED" ? "Nothing for this EPC" : r.st === "DUPLICATE" ? r.cnt + " sale records" : r.st === "RETURN_MISSING" ? "No return record" : (r.swtxn || "") + (r.swstore ? " · " + r.swstore : ""), true),
   invStatus(r) ? [h("div", { class: "eyebrow muted", style: "margin-top:18px", text: "This EPC in SWIMS stock" + (invAsOf() ? ", as at " + invAsOf() : "") }),
    kv("Status", invStatus(r)), r.invst ? kv("Location", invLoc(r)) : null, r.invst ? kv("Last update", r.invon ? fdayL(r.invon) : "") : null,
    h("div", { class: "muted", style: "font-size:13px;margin-top:8px", text: r.invst ? "This is where SWIMS has the EPC now, not where it was at the time of sale." : "SWIMS has no stock record for this EPC." })] : null,
+  histBox,
   h("div", { class: "banner info", style: "margin-top:18px" }, h("div", { class: "ic" }, ico("msg")), h("div", null, h("b", { text: "Ask the " + VENDOR[s.who] + ": " }), ask))]);
+ // SWIMS movement history: loaded only now, from this issue's country + day document
+ if (histBox) loadHistFor(r.cc, r.d).then((m) => histBox.replaceChildren(...histBlock(m[r.epc]))).catch((e) => histBox.replaceChildren(histHead, h("div", { class: "muted", style: "font-size:13px;margin-top:8px", text: "Could not load the history: " + ((e && e.message) || e) })));
+ function histBlock(x) {
+  if (!x) return [histHead, h("div", { class: "muted", style: "font-size:13px;margin-top:8px", text: "SWIMS history has no record of this EPC. The history load may not cover every EPC yet." })];
+  const ev = parseHist(x[0]), all = +x[1] || ev.length, cut = all > ev.length;
+  const where = (e) => (/ (at|for)$/.test(e.label) ? e.label + " " + (e.loc || "?") : e.label + (e.loc ? " · " + e.loc : ""));
+  const before = ev.find((e) => e.d < r.d), sales = ev.filter((e) => e.code === "SALE" || e.code === "ES");
+  return [histHead,
+   kv("Last event before the sale day", before ? where(before) + ", " + fdayL(before.d) + " " + before.tm : cut ? "Older than the events shown" : "None"),
+   kv("Sale in SWIMS history", sales.length ? sales.map((e) => fday(e.d) + " at " + (e.loc || "?")).join(", ") : cut ? "None in the latest " + ev.length + " events" : "None"),
+   h("div", { class: "hist" }, ev.map((e) => h("div", { class: "hrow" + (e.d === r.d ? " on" : "") }, h("span", { class: "mono muted", text: fday(e.d) + " " + e.tm }), h("span", { text: where(e) })))),
+   h("div", { class: "muted", style: "font-size:13px;margin-top:8px", text: "Newest first; the sale day is in bold. " + (cut ? "Showing the latest " + ev.length + " of " + all + " events. " : "") + "The same event at the same place on the same day is shown once. Times are SG/MY time." })];
+ }
 }
 function viewList() {
  if (!perm("details")) return [h("div", { class: "card" }, h("div", { class: "empty" }, h("div", { html: EMPTY_ART }), h("h3", { text: "EPC lists are not part of your role" }), h("p", { text: "Ask an Administrator for the “See EPC lists and export” permission." })))];
@@ -419,5 +435,6 @@ function viewGuide() {
   h("p", null, "BigQuery loads once a day, so the latest POS day shows as pending, not as an issue. Returns and exchanges are matched to the SWIMS return record (transaction number with -REF). Voided POS lines are ignored."),
   h("p", null, "A banner appears when a large share of a day's sales is missing from SWIMS across all stores, because that usually points to a data gap and not to one store. Brand follows the store: each store is listed under its own brand, which an editor can change under Stores."),
   h("p", null, "The Issue list also shows the SWIMS status and SWIMS location of each EPC, for example Check In at a store or Check out. This is where SWIMS has the EPC at its latest stock load, not where it was at the time of sale. “Not in SWIMS” means SWIMS has no stock record for that EPC."),
+  h("p", null, "Click an issue to see the SWIMS history of that EPC: tag printing, warehouse receipt, transfers, cycle counts, sales and adjustments, newest first. “Last event before the sale day” shows what SWIMS last recorded before the item was sold, for example a cycle count at the store two days earlier. If SWIMS has no sale event at all, the sale never reached SWIMS stock."),
   h("p", { class: "muted", text: "Scanned this run: about " + ((state.meta && state.meta.scannedMB) || "?") + " MB of BigQuery. POS table loaded " + String((state.meta && state.meta.posLoaded) || "").slice(0, 16) + " UTC, SWIMS table loaded " + String((state.meta && state.meta.swimsLoaded) || "").slice(0, 16) + " UTC." }))];
 }

@@ -180,6 +180,8 @@ table.tight td.wrapcell{white-space:normal;min-width:112px}   /* a long SWIMS lo
 table.tight .mono{font-size:12px}table.tight .tag{font-size:12.5px;padding:2px 8px;gap:6px}table.tight .tag i{width:9px;height:9px}
 /* any wide table: click, hold and drag sideways to scroll (core.js) */
 body.dragx,body.dragx *{cursor:grabbing!important;user-select:none!important;-webkit-user-select:none!important}
+.hist{margin-top:12px;border-left:2px solid var(--line);padding-left:12px}.hist .hrow{display:grid;grid-template-columns:104px 1fr;gap:10px;padding:5px 0;font-size:13.5px;line-height:1.35}
+.hist .hrow .mono{font-size:12px;padding-top:1px}.hist .hrow.on{font-weight:600}.hist .hrow.on .mono{color:inherit}
 tbody tr:nth-child(even) td{background:rgba(100,116,139,.045)}
 tbody tr:hover td{background:var(--info-bg)}
 tr:last-child td{border-bottom:0}
