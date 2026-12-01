@@ -1,6 +1,6 @@
 "use strict";
 /* IORA Group · SyncCheck — page shell and views */
-const TABS = [["overview", "Overview", "home"], ["list", "Issue list", "list"], ["stores", "Stores", "store"], ["ecm", "ECM", "globe"], ["search", "EPC / SKU search", "search"]];
+const TABS = [["overview", "Overview", "home"], ["list", "Issue list", "list"], ["stores", "Stores", "store"], ["ecm", "ECM", "globe"], ["search", "EPC / SKU search", "search"], ["hist", "EPC history", "clock"]];
 /* "How it works" lives in the footer and opens as a side panel. */
 function openGuide() { openDrawer(viewGuide()); }
 const rateClass = (x) => (x >= 99 ? "g" : x >= 97 ? "w" : "b");
@@ -30,7 +30,7 @@ function renderInner(root) {
  if (state.view === "settings") { root.replaceChildren(shell(settingsBody())); return; }
  if (!state.maxD) { root.replaceChildren(shell(h("div", { class: "card" }, h("div", { class: "empty" }, h("div", { html: EMPTY_ART }), h("h3", { text: "No data yet" }), h("p", { text: DB && DB.demo ? "Run feed\\build_synccheck.ps1 to create the local data file." : "The daily job has not published any data yet. Ask the owner to run the SyncCheck feed." }))))); return; }
  const a = aggregate();
- const body = ({ overview: viewOverview, list: viewList, stores: viewStores, ecm: viewECM, search: viewSearch }[state.view] || viewOverview)(a);
+ const body = ({ overview: viewOverview, list: viewList, stores: viewStores, ecm: viewECM, search: viewSearch, hist: viewHist }[state.view] || viewOverview)(a);
  root.replaceChildren(shell(body, a));
  const tt = $("totop"); if (tt) tt.classList.toggle("on", scrollY > 500);
 }
@@ -420,6 +420,65 @@ function viewSearch() {
   const head = ["SWIMS result", "Date", "Store", "Brand", "SKU", "EPC", "POS txn", "SWIMS txn"];
   c.append(h("div", { class: "tw" }, h("table", null, h("thead", null, h("tr", null, head.map((x) => h("th", { text: x })))), h("tbody", null, r.rows.map((x) => { const s = storeInfo(x.store), si = stInfo(x.st); return h("tr", null,
    h("td", null, h("span", { class: "tag" }, h("i", { style: "background:var(" + si.v + ")" }), x.st === "NO_EPC" ? (x.cnt < 0 ? "Returned without EPC" : "Sold without EPC") + (Math.abs(x.cnt) > 1 ? " · qty " + Math.abs(x.cnt) : "") : si.short)), h("td", { text: fdayL(x.d) }), h("td", { text: x.store + (s.name && s.name !== x.store ? " · " + s.name : "") }), h("td", { text: brandInfo(s.brand).label }), h("td", { class: "mono", text: x.sku || "" }), x.epc ? h("td", { class: "mono", text: x.epc }) : h("td", { class: "muted", text: "none scanned" }), h("td", { class: "mono", text: x.txn }), h("td", { class: "mono", text: x.swtxn || "" })); })))));
+  out.push(c);
+ }
+ return out;
+}
+
+/* ---------- EPC history: live search of SWIMS inventory_history_report for any EPC (histapi\Code.gs) ---------- */
+const HIST_MAX = 20;
+const histTerms = (s) => Array.from(new Set(String(s || "").toUpperCase().split(/[\s,;]+/).filter(Boolean)));
+async function histFetch(epcs) {   // one POST, token in the body (never in the address)
+ const idToken = auth && auth.currentUser ? await auth.currentUser.getIdToken() : "";
+ const r = await fetch(HIST_API, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ idToken, epcs }) });
+ return r.json();
+}
+async function runHist() {
+ if (state.hbusy || !HIST_API) return;
+ const epcs = histTerms(state.hq);
+ const bad = epcs.filter((e) => !/^[0-9A-Z]{16,32}$/.test(e));
+ if (!epcs.length) state.hres = { error: "Type or paste at least one full EPC." };
+ else if (bad.length) state.hres = { error: "Use full EPCs only (16 to 32 letters and digits). Check: " + bad.slice(0, 3).join(", ") + (bad.length > 3 ? " …" : "") };
+ else if (epcs.length > HIST_MAX) state.hres = { error: "Up to " + HIST_MAX + " EPCs per search. You typed " + epcs.length + "." };
+ else {
+  state.hbusy = true; state.hres = null; render();
+  try { const j = await histFetch(epcs); state.hres = j && !j.error ? j : { error: (j && j.error) || "No answer from the history search." }; if (j && j.left !== undefined) state.hleft = j.left; }
+  catch (e) { state.hres = { error: "Could not reach the history search. Check the connection and try again." }; }
+  state.hbusy = false;
+ }
+ render();
+}
+function histCsv(res) {
+ const esc = (v) => { v = v == null ? "" : String(v); if (/^-?\d{11,}$/.test(v.replace(/\s/g, ""))) return '"=""' + v + '"""'; return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+ return [["epc", "date_time_sg_my", "event", "location", "location_type", "document_no", "sku", "country"].join(",")]
+  .concat(res.rows.map((x) => [x[0], x[7], x[1], x[5], x[6], x[2], x[3], x[4]].map(esc).join(","))).join("\r\n");
+}
+function viewHist() {
+ if (!perm("details")) return [h("div", { class: "card" }, h("div", { class: "empty" }, h("div", { html: EMPTY_ART }), h("h3", { text: "EPC history is not part of your role" }), h("p", { text: "Ask an Administrator for the “See EPC lists and export” permission." })))];
+ const box = h("div", { class: "card" }, h("div", { class: "chead" }, h("div", null, h("h2", { text: "EPC movement history" }), h("div", { class: "sub", text: "Any EPC in SWIMS, not only issues: tag printing, warehouse receipt, transfers, cycle counts, sales, returns and adjustments, newest first. Paste up to " + HIST_MAX + " full EPCs (space, comma or new line), then press Search. Each search looks up BigQuery live and takes about 10 to 30 seconds." }))));
+ if (!HIST_API) { box.append(h("div", { class: "empty" }, h("div", { html: EMPTY_ART }), h("div", { text: "EPC history search is being set up." }), h("div", { class: "muted", text: "Meanwhile, click an EPC in the Issue list to see its history." }))); return [box]; }
+ const go1 = () => { const n = $("histq"); if (n) state.hq = n.value; runHist(); };
+ box.append(h("div", { class: "sbar" }, ico("clock"), h("input", { class: "inp", id: "histq", type: "search", autocomplete: "off", spellcheck: "false", placeholder: "Full EPC, e.g. AA0000000000000000802450", value: state.hq || "", "aria-label": "EPCs to look up", disabled: !!state.hbusy,
+  oninput: (e) => { state.hq = e.target.value; }, onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); go1(); } } }),
+  h("button", { class: "btn pri", disabled: !!state.hbusy, onclick: go1 }, state.hbusy ? "Searching…" : "Search")));
+ if (state.hleft !== undefined) box.append(h("div", { class: "muted", style: "margin-top:8px", text: state.hleft + " searches left for you today. Searching the same EPCs again within an hour does not count." }));
+ const out = [box];
+ if (state.hbusy) { box.append(h("div", { style: "padding:12px 0" }, h("div", { class: "skel", style: "width:60%;margin-bottom:10px" }), h("div", { class: "skel", style: "width:40%;margin-bottom:12px" }), h("div", { class: "muted", text: "Looking up SWIMS history in BigQuery…" }))); return out; }
+ const res = state.hres;
+ if (!res) { box.append(h("div", { class: "empty" }, h("div", { html: EMPTY_ART }), h("div", { text: "Paste an EPC above and press Search." }), h("div", { class: "muted", text: "Tip: in EPC / SKU search or the Issue list you can copy an EPC from the table." }))); return out; }
+ if (res.error) { box.append(h("div", { class: "empty" }, h("div", { html: NOMATCH_ART }), h("div", { text: res.error }))); return out; }
+ box.append(h("div", { style: "margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center" },
+  h("span", { class: "muted", text: nf(res.rows.length) + " event" + (res.rows.length === 1 ? "" : "s") + " for " + res.epcs.length + " EPC" + (res.epcs.length === 1 ? "" : "s") + (res.countries && res.countries.length < 2 ? " · " + res.countries.join(", ") + " only (your access)" : "") + (res.truncated ? " · showing the newest 3,000" : "") + ". Times are SG/MY time." }),
+  res.rows.length ? h("button", { class: "btn sm", onclick: () => download("SyncCheck_EPC_history_" + (res.asOf || state.maxD) + ".csv", histCsv(res)) }, ico("download"), "Export CSV") : null));
+ const by = new Map(res.epcs.map((e) => [e, []])); for (const x of res.rows) (by.get(x[0]) || by.set(x[0], []).get(x[0])).push(x);
+ for (const [epc, rows] of by) {
+  const sku = (rows.find((x) => x[3]) || [])[3] || "";
+  const sale = rows.find((x) => /^(POS Sale|ECOM Sale Checkout)$/.test(x[1]));
+  const sub = !rows.length ? "No SWIMS history found (since 2024, in your countries)" : nf(rows.length) + " event" + (rows.length === 1 ? "" : "s") + (sku ? " · " + sku : "") + " · latest: " + rows[0][1] + (rows[0][5] ? " at " + rows[0][5] : "") + ", " + rows[0][7].slice(0, 10) + (sale ? " · sold " + sale[7].slice(0, 10) + (sale[5] ? " at " + sale[5] : "") : "");
+  const c = h("div", { class: "card" }, h("div", { class: "chead" }, h("div", null, h("h2", { class: "mono", text: epc }), h("div", { class: "sub", text: sub }))));
+  if (!rows.length) { c.append(h("div", { class: "empty" }, h("div", { html: NOMATCH_ART }), h("div", { text: "SWIMS history has no record of this EPC." }), h("div", { class: "muted", text: "Check the EPC, or it may belong to a country outside your access. Some older EPCs are also missing from the SWIMS history table." }))); out.push(c); continue; }
+  c.append(h("div", { class: "tw" }, h("table", null, h("thead", null, h("tr", null, ["Date & time", "Event", "Location", "Location type", "Document no", "SKU", "Country"].map((x) => h("th", { text: x })))),
+   h("tbody", null, rows.map((x) => h("tr", { style: /^(POS Sale|ECOM Sale Checkout)$/.test(x[1]) ? "font-weight:600" : null }, h("td", { class: "mono", text: x[7] }), h("td", { text: x[1] }), h("td", { text: x[5] }), h("td", { text: x[6] }), h("td", { class: "mono", text: x[2] }), h("td", { class: "mono", text: x[3] }), h("td", { text: x[4] })))))));
   out.push(c);
  }
  return out;

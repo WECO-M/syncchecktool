@@ -13,4 +13,7 @@ window.SC_CONFIG = {
  },
  ADMIN_EMAIL: "ng_thianwei@iora.com.my",
  LOCAL_DATA: "../local/data.local.js",
+ // EPC history search (Google Apps Script web app, source in histapi\Code.gs). It checks the SyncCheck sign-in and
+ // permissions itself, so the address is safe to publish. Empty = the EPC history tab says it is being set up.
+ HIST_API: "",
 };
