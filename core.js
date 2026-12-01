@@ -89,6 +89,9 @@ function perm(p) {
 }
 const isOwner = (u) => !!u && ADMIN_EMAIL && String(u.email || "").toLowerCase() === ADMIN_EMAIL;
 const isAdminUser = () => !FIREBASE_CONFIG || (state.user && (state.user.role === "admin" || isOwner(state.user)));
+/* EPC history (Issue drawer history + EPC history tab): off for everyone until an Administrator switches it on for that
+   person (users/{uid}.epcHistory). Administrators and the owner always have it. Also needs the "details" permission. */
+function canHist() { if (!FIREBASE_CONFIG) return true; const u = state.user; if (!u || u.locked || u.active === false) return false; return isAdminUser() || (u.epcHistory === true && perm("details")); }
 function canSeeCountry(c) { const u = state.user; if (!FIREBASE_CONFIG || !u || isAdminUser()) return true; return (u.countries || []).includes(c); }
 function canSeeBrand(b) { const u = state.user; if (!FIREBASE_CONFIG || !u || isAdminUser()) return true; return u.allBrands !== false || (u.brands || []).includes(b); }
 function canSeeStore(code) { const u = state.user; if (!FIREBASE_CONFIG || !u || isAdminUser()) return true; return u.allStores !== false || (u.stores || []).includes(code); }
