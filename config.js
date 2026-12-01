@@ -15,5 +15,5 @@ window.SC_CONFIG = {
  LOCAL_DATA: "../local/data.local.js",
  // EPC history search (Google Apps Script web app, source in histapi\Code.gs). It checks the SyncCheck sign-in and
  // permissions itself, so the address is safe to publish. Empty = the EPC history tab says it is being set up.
- HIST_API: "",
+ HIST_API: "https://script.google.com/macros/s/AKfycbwpx4o1alwH49ZJfU2MiK0yVKgsYZFEbRvxR8Cetij33CRJd0ZhY4EHhEGc840hzd-WeQ/exec",
 };
