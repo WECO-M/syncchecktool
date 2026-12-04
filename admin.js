@@ -47,7 +47,8 @@ function settingsUsers(body) {
   tb.replaceChildren(...users.map((u) => {
    const ri = roleInfo(u.role); const cls = u.role === "admin" ? "admin" : (!u.role || u.role === "pending" || !ri) ? "pending" : (ri.active === false ? "off" : "");
    const access = u.role === "admin" ? "Everything" : [(u.countries || []).join(" + ") || "no country", brandAccess(u), u.allStores === false ? (u.stores || []).length + " stores" : "all stores"].concat(u.epcHistory === true ? ["EPC history"] : []).join(" · ");
-   return h("tr", null, h("td", { text: u.name || "–" }), h("td", { class: "mono", text: u.email }), h("td", null, h("span", { class: "rolepill " + cls, text: roleName(u.role) })), h("td", { text: access }),
+   const unconfirmed = (!u.role || u.role === "pending") && u.emailVerified !== true && !isOwner(u);
+   return h("tr", null, h("td", { text: u.name || "–" }), h("td", { class: "mono", text: u.email }), h("td", null, h("span", { class: "rolepill " + cls, text: roleName(u.role) }), unconfirmed ? h("span", { class: "cpill off", style: "margin-left:6px", title: "They have not typed the 6-digit email code yet", text: "Email not confirmed" }) : null), h("td", { text: access }),
     h("td", null, u.locked ? h("span", { class: "cpill crit", text: "Locked" }) : u.active === false ? h("span", { class: "cpill off", text: "Inactive" }) : h("span", { class: "cpill good", text: "Active" })), h("td", null, isOwner(u) && FIREBASE_CONFIG ? h("span", { class: "cpill off", style: "display:inline-flex;gap:6px;align-items:center" }, ico("lock"), "Locked") : h("button", { class: "btn sm", onclick: () => openUserEditor(u) }, ico("edit"), "Edit")));
   }));
   if (!users.length) tb.append(h("tr", null, h("td", { colspan: 6, class: "muted", text: "No users yet." })));
@@ -88,12 +89,17 @@ function openUserEditor(u) {
  const active = sw(!u || u.active !== false, null, isSelf); const locked = sw(!!(u && u.locked), null, isSelf); const sendReset = h("input", { type: "checkbox", checked: true });
  // EPC history is granted per person, by an Administrator only (the security rules and the search web app enforce the same).
  const histGrant = isAdminUser() && !ownerRow; const hist = sw(!!(u && u.epcHistory === true), null, !histGrant || isSelf);
- const err = h("div", { class: "err" }), ok = h("div", { class: "ok" }); let rm = false;
+ const err = h("div", { class: "err" }), ok = h("div", { class: "ok" }); let rm = false, approveAnyway = false;
  async function save() {
   err.textContent = ""; ok.textContent = ""; const bOn = swOn(allBrands);
   if (!bOn && !bSet.size && roleSel.value !== "admin") { err.textContent = "Tick at least one brand, or switch on All brands."; return; }
   const profile = { name: name.value.trim(), role: roleSel.value, countries: [...cSet], allBrands: bOn, brands: bOn ? [] : [...bSet], allStores: swOn(allStores), stores: swOn(allStores) ? [] : picker.value(), active: swOn(active), locked: swOn(locked) };
   if (histGrant && !isSelf) profile.epcHistory = swOn(hist);
+  // Approving a self sign-up needs a confirmed email (6-digit code). Only the owner may approve anyway (the rules enforce the same).
+  if (!isNew && FIREBASE_CONFIG && EMAIL_CODE_URL && (!u.role || u.role === "pending") && profile.role !== "pending" && u.emailVerified !== true) {
+   if (!isOwner(me)) { err.textContent = "This person has not confirmed their email yet. Ask them to sign in and type the 6-digit code, or ask the Owner to approve anyway."; return; }
+   if (!approveAnyway) { approveAnyway = true; err.textContent = "Email not confirmed yet. Click Save again to approve anyway (owner only)."; return; }
+  }
   try {
    if (isNew) {
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.value.trim())) { err.textContent = "Enter a valid email address."; return; }

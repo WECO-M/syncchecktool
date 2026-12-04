@@ -4,6 +4,7 @@ const CFG = window.SC_CONFIG || {};
 const FIREBASE_CONFIG = CFG.FIREBASE_CONFIG || null;
 const ADMIN_EMAIL = String(CFG.ADMIN_EMAIL || "").toLowerCase();
 const HIST_API = String(CFG.HIST_API || "");   // EPC history search web app (histapi\Code.gs); empty = tab shows "being set up"
+const EMAIL_CODE_URL = String(CFG.EMAIL_CODE_URL || "");   // 6-digit sign-up email code web app (emailcode\Code.gs); empty = no code step
 const $ = (id) => document.getElementById(id);
 const PROP_ATTRS = new Set(["checked", "selected", "disabled", "value", "readOnly"]);
 function h(tag, attrs, ...kids) {

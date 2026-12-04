@@ -194,6 +194,26 @@ function showGate(title, text, extra) {
   h("div", { style: "display:flex;gap:8px;justify-content:center;margin-top:16px" }, extra, h("button", { class: "btn", onclick: () => auth.signOut() }, "Sign out")))));
 }
 
+/* 6-digit email code (sent from the owner's Gmail by the "SyncCheck email code" web app). Resolves once the code is right;
+   the web app then sets users/{uid}.emailVerified = true (the page itself can never set it). Sends one code automatically. */
+function codeGate(fbUser) {
+ return new Promise((done) => {
+  const api = async (body) => { const r = await fetch(EMAIL_CODE_URL, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ ...body, idToken: await fbUser.getIdToken() }) }); return r.json(); };
+  const inp = h("input", { class: "inp", type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "6", placeholder: "6-digit code", style: "font:600 22px var(--fnum);letter-spacing:6px;text-align:center;height:52px" });
+  const msg = h("div", { class: "err", style: "min-height:20px" });
+  const say = (t, good) => { msg.textContent = t || ""; msg.className = good ? "ok" : "err"; };
+  const send = async () => { say("Sending…", true); try { const r = await api({ action: "send" }); say(r.ok ? "Code sent. It is valid for 10 minutes." : r.error, r.ok); } catch (e) { say("Could not send. Please try again."); } };
+  const verify = async () => { const c = inp.value.replace(/\D/g, ""); if (c.length !== 6) return say("Please type the 6 digits.");
+   say("Checking…", true); try { const r = await api({ action: "verify", code: c }); if (r.ok) { say("Email confirmed.", true); done(); } else say(r.error); } catch (e) { say("Could not check. Please try again."); } };
+  inp.addEventListener("keydown", (e) => { if (e.key === "Enter") verify(); });
+  const box = h("div", { style: "display:grid;gap:10px;width:min(320px,100%)" }, inp, h("button", { class: "btn pri", style: "justify-content:center;height:44px", onclick: verify }, "Confirm"),
+   h("button", { class: "btn", type: "button", style: "justify-content:center", onclick: send }, "Send a new code"), msg);
+  showGate("Check your email", "We sent a 6-digit code to " + fbUser.email + ". It comes from \"SyncCheck\". If it isn't in your inbox within a minute, check Junk and mark it \"Not junk\".", null);
+  const inner = document.querySelector(".gate .inner"); if (inner) inner.insertBefore(h("div", { style: "display:flex;justify-content:center;margin-top:16px" }, box), inner.lastChild);
+  inp.focus(); send();
+ });
+}
+
 /* Activity log on its own, for a listed log viewer whose account has no dashboard access (nothing else is shown). */
 function showLogOnly() {
  if (!auth || !auth.currentUser || state.logViewer !== true) return;
@@ -249,6 +269,8 @@ async function boot() {
    if (!isOwner(u) && fbUser.email) { try { state.logViewer = (await fsdb.collection("logViewers").doc(fbUser.email.toLowerCase()).get()).exists; } catch (e) { /* not listed */ } }
    const logBtn = state.logViewer ? h("button", { class: "btn pri", onclick: showLogOnly }, ico("lock"), "Open activity log") : null;
    if (!u.role || u.role === "pending" || (u.role !== "admin" && !roleInfo(u.role))) {
+    // New sign-ups confirm their email with a 6-digit code first (the rules only let an Administrator approve confirmed accounts; the owner may approve anyway).
+    if ((!u.role || u.role === "pending") && !isOwner(u) && u.emailVerified !== true && EMAIL_CODE_URL) { await codeGate(fbUser); u.emailVerified = true; }
     try { state.roles = await DB.loadRoles(); } catch (e) { /* ignore */ }
     if (!u.role || u.role === "pending" || (u.role !== "admin" && !roleInfo(u.role))) return showGate("Waiting for approval", "You are signed in as " + u.email + ". An Administrator needs to give you a role before you can see SyncCheck.", logBtn);
    }
