@@ -36,7 +36,7 @@ function makeFirestoreDB() {
   demo: false,
   async loadMeta() { return await payload("meta"); },
   async loadSummary(cc) { const p = await payload("sum_" + cc); return (p || []).map(toSum); },
-  async loadIssues(cc, days) { const out = []; await Promise.all(days.map(async (d) => { const p = await payload("iss_" + cc + "_" + d); if (p) p.forEach((r) => out.push(toIss(r))); })); return out; },
+  async loadIssues(cc, days) { const out = []; const ip = (state.meta || {}).issParts || {}; await Promise.all(days.map(async (d) => { const n = Math.max(1, +(ip[cc + "_" + d] || 0)); const ids = Array.from({ length: n }, (_, i) => "iss_" + cc + "_" + d + (i ? "_p" + (i + 1) : "")); const parts = await Promise.all(ids.map((id) => payload(id))); parts.forEach((p) => { if (p) for (const r of p) out.push(toIss(r)); }); })); return out; },
   async loadHist(cc, d) { const n = +(((state.meta || {}).hist || {})[cc + "_" + d] || 0); const o = {}; const parts = await Promise.all(Array.from({ length: n }, (_, i) => payload("iss_" + cc + "_" + d + "_h" + (i + 1)))); parts.forEach((p) => Object.assign(o, p || {})); return o; },
   async loadLookup(cc, days) { const out = []; await Promise.all(days.map(async (d) => { const p = await payload("lk_" + cc + "_" + d); if (p) p.forEach((r) => out.push({ epc: r[0], store: r[1], st: r[2], txn: r[3], swtxn: r[4], cnt: r[5], sku: r[6] || "", d, cc })); })); return out; },
   async loadStores() { const snap = await col("stores").get(); const o = {}; snap.forEach((d) => { o[d.id] = d.data(); }); return o; },
